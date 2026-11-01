@@ -8,41 +8,39 @@
 
 struct GLFWwindow;
 
-namespace graphics::internal {
+namespace graphics::internal
+{
+    struct Context
+    {
+        uint32_t api_version;
+        VkPhysicalDevice physical_device;
+        VkDevice device;
+        VmaAllocator allocator;
+        VkQueue graphics_queue;
+        uint32_t graphics_queue_index;
+        VkFormat swapchain_format;
+        VkExtent2D swapchain_extent;
+        VkRenderPass render_pass;
+    };
 
-struct Context {
-    uint32_t api_version;
-	VkPhysicalDevice physical_device;
-	VkDevice device;
+    struct FrameData
+    {
+        VkFramebuffer framebuffer;
+        VkCommandBuffer command_buffer;
+    };
 
-	VmaAllocator allocator;
+    extern Context context;
 
-	VkQueue graphics_queue;
-	uint32_t graphics_queue_index;
+    bool initialize(GLFWwindow* const window);
+    void shutdown();
 
-	VkFormat swapchain_format;
-	VkExtent2D swapchain_extent;
+    // Counts validation errors, including those raised during resource destruction.
+    uint32_t validationErrorCount();
+    bool validationMessengerActive();
 
-	VkRenderPass render_pass;
-};
+    void resize(uint32_t width, uint32_t height);
 
-struct FrameData {
-	VkFramebuffer framebuffer;
-	VkCommandBuffer command_buffer;
-};
-
-extern Context context;
-
-bool initialize(GLFWwindow* const window);
-void shutdown();
-
-// Counts validation errors, including those raised during resource destruction.
-uint32_t validationErrorCount();
-bool validationMessengerActive();
-
-void resize(uint32_t width, uint32_t height);
-
-FrameData prepare();
-void submitAndPresent();
+    FrameData prepare();
+    void submitAndPresent();
 
 } // namespace graphics::internal
