@@ -4,6 +4,7 @@ layout(location = 0) in vec3 worldPosition;
 layout(location = 1) in vec3 worldNormal;
 layout(location = 2) in vec3 vertexColor;
 layout(location = 3) in vec2 uv;
+layout(location = 4) in vec4 directionalShadowPosition;
 
 layout(std140, set = 0, binding = 0) uniform SceneUniforms
 {
@@ -13,7 +14,12 @@ layout(std140, set = 0, binding = 0) uniform SceneUniforms
     vec4 directionalDirectionIntensity;
     vec4 directionalColor;
     uvec4 lightCounts;
+    mat4 directionalShadowMatrix;
+    uvec4 shadowControl;
 } scene;
+
+layout(set = 0, binding = 3) uniform sampler2DShadow directionalShadow;
+layout(set = 0, binding = 4) uniform sampler2DArrayShadow spotlightShadows;
 
 layout(std140, set = 1, binding = 0) uniform ModelUniforms
 {
@@ -130,6 +136,7 @@ struct SpotLight
     vec4 directionInnerCos;
     vec4 colorIntensity;
     vec4 outerCos;
+    mat4 shadowMatrix;
 };
 
 layout(std430, set = 0, binding = 1) readonly buffer Points
@@ -147,6 +154,53 @@ layout(location = 0) out vec4 outColor;
 vec3 safeNormalize(vec3 v)
 {
     return v * inversesqrt(max(dot(v, v), 1e-10));
+}
+
+float sampleShadow(vec2 uv, float depth, int spotLayer)
+{
+    if (spotLayer < 0)
+    {
+        return textureLod(directionalShadow, vec3(uv, depth), 0.0);
+    }
+
+    // The array has one mip. Explicit gradients avoid implicit derivatives in the light loop.
+    return textureGrad(spotlightShadows, vec4(uv, float(spotLayer), depth), vec2(0.0), vec2(0.0));
+}
+
+float shadowVisibility(vec4 clip, int spotLayer)
+{
+    if (clip.w <= 0.0)
+    {
+        return 1.0;
+    }
+
+    // Both passes use the same Y-flipped projection with a positive Vulkan viewport.
+    vec3 projected = clip.xyz / clip.w;
+    vec2 shadowUV = projected.xy * 0.5 + 0.5;
+    if (any(lessThan(shadowUV, vec2(0.0))) || any(greaterThanEqual(shadowUV, vec2(1.0))) ||
+        projected.z < 0.0 || projected.z >= 1.0)
+    {
+        return 1.0;
+    }
+
+    // Break ties on coplanar surfaces with the strict LESS sampler comparison.
+    float referenceDepth = max(projected.z - 1e-6, 0.0);
+    if (scene.shadowControl.z == 0u)
+    {
+        return sampleShadow(shadowUV, referenceDepth, spotLayer);
+    }
+
+    ivec2 size = spotLayer < 0 ? textureSize(directionalShadow, 0) : textureSize(spotlightShadows, 0).xy;
+    vec2 texel = 1.0 / vec2(size);
+    float visible = 0.0;
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            visible += sampleShadow(shadowUV + vec2(x, y) * texel, referenceDepth, spotLayer);
+        }
+    }
+    return visible / 9.0;
 }
 
 vec3 blinnPhong(vec3 L, vec3 radiance, vec3 N, vec3 V, vec3 albedo, vec3 specularColor)
@@ -182,12 +236,14 @@ void main()
     vec3 N = safeNormalize(worldNormal);
     vec3 V = safeNormalize(scene.cameraPosition.xyz - worldPosition);
     vec3 color = scene.ambient.rgb * scene.ambient.w * albedo;
-    color += blinnPhong(-scene.directionalDirectionIntensity.xyz,
-                        scene.directionalColor.rgb * scene.directionalDirectionIntensity.w,
-                        N,
-                        V,
-                        albedo,
-                        specularColor);
+    vec3 sun = -scene.directionalDirectionIntensity.xyz;
+    float sunVisibility = 1.0;
+    if (scene.shadowControl.x != 0u && scene.directionalDirectionIntensity.w > 0.0 && dot(N, sun) > 0.0)
+    {
+        sunVisibility = shadowVisibility(directionalShadowPosition, -1);
+    }
+    color += blinnPhong(sun, scene.directionalColor.rgb * scene.directionalDirectionIntensity.w * sunVisibility,
+                        N, V, albedo, specularColor);
 
     for (uint i = 0; i < scene.lightCounts.x; ++i)
     {
@@ -213,6 +269,10 @@ void main()
         float outer = light.outerCos.x;
         // Equal angles give a hard edge; smoothstep requires distinct endpoints.
         float cone = inner - outer > 1e-6 ? smoothstep(outer, inner, cosine) : step(outer, cosine);
+        if (i < scene.shadowControl.y && cone > 0.0 && light.colorIntensity.w > 0.0 && dot(N, L) > 0.0)
+        {
+            cone *= shadowVisibility(light.shadowMatrix * vec4(worldPosition, 1.0), int(i));
+        }
         color += blinnPhong(L,
                             light.colorIntensity.rgb * light.colorIntensity.w * cone / distanceSquared,
                             N,

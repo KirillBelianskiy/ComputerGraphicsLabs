@@ -22,7 +22,7 @@ int main()
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 
-    auto* window = glfwCreateWindow(1280, 720, "Lab 3 | Runtime verification", nullptr, nullptr);
+    auto* window = glfwCreateWindow(1280, 720, "Lab 4 | Runtime verification", nullptr, nullptr);
 
     if (!window)
     {
@@ -59,9 +59,9 @@ int main()
             throw std::runtime_error("Vulkan initialization failed");
         }
 
-        if (graphics::internal::context.api_version != VK_MAKE_VERSION(1, 1, 0))
+        if (graphics::internal::context.api_version < VK_API_VERSION_1_3)
         {
-            throw std::runtime_error("Vulkan API version does not match the requested 1.1");
+            throw std::runtime_error("Lab 4 requires Vulkan 1.3 or newer");
         }
 
         if (!graphics::internal::validationMessengerActive())
@@ -82,6 +82,57 @@ int main()
         for (int frame = 0; frame < 420 && !glfwWindowShouldClose(window); ++frame)
         {
             glfwPollEvents();
+
+            // Hold the opening pose for comparisons with each map enabled independently.
+            if (frame == 1)
+            {
+                scene.setAnimationsPlaying(false);
+                scene.cubes[1].texture_effect.playing = false;
+                scene.shadows.directional_enabled = false;
+                scene.shadows.spotlight_enabled = false;
+            }
+            if (frame == 2)
+            {
+                scene.shadows.directional_enabled = true;
+            }
+            if (frame == 3)
+            {
+                scene.shadows.directional_enabled = false;
+                scene.shadows.spotlight_enabled = true;
+            }
+            if (frame == 4)
+            {
+                scene.shadows.directional_enabled = true;
+                scene.shadows.spotlight_enabled = false;
+                scene.directional.direction = {-0.2f, -0.6f, -1.0f};
+            }
+            if (frame == 5)
+            {
+                scene.shadows.orthographic_coverage = 5.0f;
+            }
+            if (frame == 6)
+            {
+                scene.shadows.depth_bias_constant = scene.shadows.depth_bias_slope = 0.0f;
+            }
+            if (frame == 7)
+            {
+                scene.shadows = application::ShadowSettings{};
+                scene.shadows.directional_enabled = false;
+                scene.directional = application::DirectionalLight{};
+                scene.spot_lights[0].position += glm::vec3(0, -0.5f, 0.5f);
+                scene.spot_lights[0].direction = {-0.15f, -1.0f, -0.85f};
+            }
+            if (frame == 8)
+            {
+                scene.shadows.spotlight_enabled = false;
+            }
+            if (frame == 9)
+            {
+                scene.shadows = application::ShadowSettings{};
+                scene.spot_lights[0].position = application::SpotLight{}.position;
+                scene.spot_lights[0].direction = application::SpotLight{}.direction;
+                scene.cubes[0].transform.rotation_degrees.y += 35.0f;
+            }
 
             if (frame == 70)
             {
@@ -168,6 +219,9 @@ int main()
             // Exercise SSBO and dynamic UBO growth, empty arrays and shrinking.
             if (frame == 10)
             {
+                scene.cubes[0].transform.rotation_degrees.y -= 35.0f;
+                scene.setAnimationsPlaying(true);
+                scene.cubes[1].texture_effect.playing = true;
                 for (int i = 0; i < 40; ++i)
                 {
                     application::PointLight point;
@@ -193,6 +247,29 @@ int main()
                 scene.point_lights.push_back(application::PointLight{});
                 scene.spot_lights.push_back(application::SpotLight{});
                 scene.spot_lights[0].direction = {0, 0, 0}; // safe fallback
+            }
+
+            if (frame == 52)
+            {
+                scene.shadows.directional_enabled = false;
+                scene.shadows.spotlight_enabled = false;
+            }
+
+            if (frame == 68)
+            {
+                scene.shadows.directional_enabled = true;
+                scene.shadows.spotlight_enabled = true;
+                scene.shadows.soft_edges = false;
+                scene.shadows.orthographic_coverage = 5.0f;
+                scene.shadows.depth_bias_constant = 0.0f;
+                scene.shadows.depth_bias_slope = 0.5f;
+                scene.directional.direction = {-0.2f, -0.6f, -1.0f};
+            }
+
+            if (frame == 85)
+            {
+                scene.shadows = application::ShadowSettings{};
+                scene.directional.direction = application::DirectionalLight{}.direction;
             }
 
             if (frame == 45)
@@ -224,6 +301,7 @@ int main()
             if (frame == 140)
             {
                 scene.spot_lights[0].direction = {-0.5f, -0.6f, -1};
+                scene.spot_lights[0].position += glm::vec3(-1, -0.5f, 1);
                 scene.spot_lights[0].inner_degrees = 10;
                 scene.spot_lights[0].outer_degrees = 35;
                 scene.directional.intensity = 0;
@@ -298,10 +376,52 @@ int main()
                 scene.cubes[1].texture_effect.playing = true;
             }
 
-            if (frame == 415)
+            if (frame == 413)
             {
                 scene.cubes[1].texture_effect = application::TextureEffect{};
                 scene.cubes[1].material_id = 0;
+            }
+
+            // Keep geometry and camera fixed for comparisons of two independent spotlight maps.
+            if (frame == 414)
+            {
+                scene = application::Scene{};
+                scene.directional.intensity = 0.0f;
+                scene.shadows.directional_enabled = false;
+                scene.point_lights.clear();
+                scene.show_light_markers = scene.show_spot_guides = false;
+                scene.spot_lights.resize(2);
+                for (std::size_t i = 0; i < scene.cubes.size(); ++i)
+                {
+                    const float x = i == 0 ? -2.0f : 2.0f;
+                    auto& cube = scene.cubes[i];
+                    cube.animation.enabled = false;
+                    cube.texture_effect.enabled = false;
+                    cube.material_id = 0;
+                    cube.transform.position = {x, -0.5f, 0.5f};
+                    auto& light = scene.spot_lights[i];
+                    light.position = {x, 4.0f, -1.0f};
+                    light.direction = cube.transform.position - light.position;
+                    light.color = i == 0 ? glm::vec3(0.3f, 0.7f, 1.0f) : glm::vec3(1.0f, 0.67f, 0.3f);
+                    light.intensity = 120.0f;
+                }
+            }
+            if (frame == 416)
+            {
+                scene.shadows.spotlight_enabled = false;
+            }
+            if (frame == 417)
+            {
+                scene.shadows.spotlight_enabled = true;
+                scene.spot_lights[0].intensity = 0.0f;
+            }
+            if (frame == 418)
+            {
+                scene.removeSpotlight(0); // surviving light and shadow now use layer zero
+            }
+            if (frame == 419)
+            {
+                scene.spot_lights.emplace_back();
             }
 
             ImGui_ImplVulkan_NewFrame();
@@ -402,7 +522,8 @@ int main()
     if (status == EXIT_SUCCESS)
     {
         std::cout
-            << "PASS: Vulkan 1.1, 420 frames, both projections, playback, paths, resize, "
+            << "PASS: Vulkan 1.3, 420 frames, directional and spotlight shadows, coverage, depth bias, PCF, "
+               "multiple shadow layers, spotlight removal and re-add, both projections, playback, paths, resize, "
                "circle radius, complex path size, individual pause/resume, per-cube edits, free camera, materials, SSBO growth/clear/re-add, markers and cones, room visibility/materials, keyboard input/capture, all texture materials, shared material sets, all five sampling modes, effect pause/reset, specular/emissive toggles, zero validation errors (including shutdown)\n";
     }
 

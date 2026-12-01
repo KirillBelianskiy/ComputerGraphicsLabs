@@ -21,7 +21,7 @@ namespace
     constexpr int32_t default_window_width = 1280;
     constexpr int32_t default_window_height = 720;
 
-    constexpr char default_window_title[] = "Lab 3 - Texture Mapping (Vulkan)";
+    constexpr char default_window_title[] = "Lab 4 - Shadow Mapping (Vulkan)";
 
     GLFWwindow* glfw_window;
 

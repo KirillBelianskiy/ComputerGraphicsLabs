@@ -474,6 +474,101 @@ namespace
         }
     }
 
+    void shadowProjections()
+    {
+        application::DirectionalLight sun;
+        sun.direction = {0, 0, -1};
+        const glm::vec3 origin(0.0f);
+        const auto ortho = application::directionalShadowMatrix(sun, origin, 8.0f);
+        require(close(ndc(ortho, {8, 0, 0}).x, 1), "Sun coverage must set the projection half-width");
+        require(close(ndc(ortho, {0, 8, 0}).y, -1), "Sun Y must match the Vulkan shadow viewport");
+        require(close(ndc(ortho, {0, 0, 49.9f}).z, 0) && close(ndc(ortho, {0, 0, -50}).z, 1),
+                "Sun near and far planes must map to Vulkan depth [0, 1]");
+        const auto larger = application::directionalShadowMatrix(sun, origin, 16.0f);
+        require(close(ndc(larger, {8, 0, 0}).x, 0.5f), "Increasing coverage must widen the same projection");
+
+        const glm::vec3 camera_position{7, -2, 14};
+        const auto shifted = application::directionalShadowMatrix(sun, camera_position, 8.0f);
+        require(glm::length(ndc(shifted, camera_position) - ndc(ortho, origin)) < 0.0001f &&
+                    close(ndc(shifted, camera_position + glm::vec3(8, 0, 0)).x, 1),
+                "The sun projection must keep the moving camera at its center");
+
+        const glm::vec3 caster{1, 2, 3};
+        const auto caster_ndc = ndc(ortho, caster);
+        const auto receiver_ndc = ndc(ortho, caster + 2.0f * sun.direction);
+        require(close(caster_ndc.x, receiver_ndc.x) && close(caster_ndc.y, receiver_ndc.y) &&
+                    caster_ndc.z < receiver_ndc.z,
+                "Surfaces on the same sun ray must share UV and compare by increasing depth");
+        sun.direction = {-1, -1, -1};
+        require(!same(ortho, application::directionalShadowMatrix(sun, origin, 8.0f)),
+                "Changing the sun direction must move its projection");
+
+        application::SpotLight spot;
+        spot.position = {3, 4, 5};
+        spot.direction = {0, 0, -1};
+        spot.outer_degrees = 30;
+        const auto perspective = application::spotlightShadowMatrix(spot);
+        require(close(ndc(perspective, spot.position + 0.1f * spot.direction).z, 0) &&
+                    close(ndc(perspective, spot.position + 100.0f * spot.direction).z, 1),
+                "Spotlight near and far planes must map to Vulkan depth [0, 1]");
+        const float radius = 5.0f * std::tan(glm::radians(spot.outer_degrees));
+        const auto edge = ndc(perspective, spot.position + glm::vec3(radius, 0, -5));
+        require(close(edge.x, 1) && close(edge.y, 0), "The spotlight frustum must span the full outer cone");
+        require((perspective * glm::vec4(spot.position - spot.direction, 1)).w < 0,
+                "A point behind the spotlight must have negative clip W");
+
+        spot.position += glm::vec3(1, 2, 3);
+        spot.direction = {-1, -2, -3};
+        const auto new_axis = spot.position + 5.0f * application::safeDirection(spot.direction);
+        const auto center = ndc(application::spotlightShadowMatrix(spot), new_axis);
+        require(close(center.x, 0) && close(center.y, 0) && center.z > 0 && center.z < 1,
+                "The spotlight projection must follow its position and direction");
+
+        for (const auto direction : {glm::vec3(0), glm::vec3(0, -1, 0), glm::vec3(0, 1, 0)})
+        {
+            sun.direction = spot.direction = direction;
+            spot.outer_degrees = 0;
+            const auto axis = application::safeDirection(direction);
+            const auto sun_center = ndc(application::directionalShadowMatrix(sun, origin, 0.0f), axis);
+            const auto spot_center = ndc(application::spotlightShadowMatrix(spot), spot.position + axis);
+            require(close(sun_center.x, 0) && close(sun_center.y, 0) && sun_center.z > 0 && sun_center.z < 1 &&
+                        close(spot_center.x, 0) && close(spot_center.y, 0) && spot_center.z > 0 && spot_center.z < 1,
+                    "Zero, vertical and zero-angle lights must have finite, centered projections");
+        }
+
+        const application::Scene scene;
+        const auto room_projection = application::directionalShadowMatrix(
+            scene.directional, scene.camera.position, scene.shadows.orthographic_coverage);
+        for (const auto& surface : scene.room)
+        {
+            const auto transform = room_projection * surface.model();
+            for (const auto& vertex : application::cubeVertices())
+            {
+                const auto position = ndc(transform, vertex.position);
+                require(std::abs(position.x) <= 1 && std::abs(position.y) <= 1 &&
+                            position.z >= 0 && position.z <= 1,
+                        "The initial sun projection must cover the whole room");
+            }
+        }
+    }
+
+    void spotlightRemoval()
+    {
+        application::Scene scene;
+        scene.spot_lights.resize(3);
+        scene.spot_lights[1].intensity = 42;
+        scene.removeSpotlight(scene.spot_lights.size());
+        require(scene.spot_lights.size() == 3, "An out-of-range removal must preserve the lights");
+        scene.removeSpotlight(0);
+        require(scene.spot_lights.size() == 2 && scene.spot_lights[0].intensity == 42,
+                "Deleting an earlier light must move the surviving light into its new slot");
+        scene.removeSpotlight(0);
+        scene.removeSpotlight(0);
+        require(scene.spot_lights.empty(), "Removing the last spotlight must empty the list");
+        scene.spot_lights.emplace_back();
+        require(scene.spot_lights.size() == 1, "A new spotlight must occupy slot zero");
+    }
+
     void spotlightGeometry()
     {
         for (glm::vec3 direction :
@@ -520,6 +615,8 @@ int main()
         projections();
         normalsAndCamera();
         spotlightGeometry();
+        shadowProjections();
+        spotlightRemoval();
         animation();
         individualPlayback();
         geometryAndTransform();
@@ -527,7 +624,8 @@ int main()
         circularMotion();
         complexPathSize();
         std::cout
-            << "PASS: projections, depth, aspect, two cubes, playback, circle radius, orbit planes, complex path, transforms, lecture matrix, outward winding and culling\n";
+            << "PASS: camera and shadow projections, spotlight removal, depth, aspect, two cubes, playback, "
+               "circle radius, orbit planes, complex path, transforms, lecture matrix, outward winding and culling\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error)

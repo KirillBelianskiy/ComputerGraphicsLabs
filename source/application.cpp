@@ -210,14 +210,17 @@ namespace application
 
             ImGui::SeparatorText("Spotlights");
 
+            const auto spotlight_limit = renderer.maxSpotlights();
+            ImGui::BeginDisabled(scene.spot_lights.size() >= spotlight_limit);
             if (ImGui::Button("Add spotlight"))
             {
                 SpotLight light;
                 light.position.x -= static_cast<float>(scene.spot_lights.size()) * 0.5f;
                 scene.spot_lights.push_back(light);
             }
+            ImGui::EndDisabled();
 
-            ImGui::Text("Count: %zu", scene.spot_lights.size());
+            ImGui::Text("Count: %zu / %u", scene.spot_lights.size(), spotlight_limit);
 
             for (std::size_t i = 0; i < scene.spot_lights.size(); ++i)
             {
@@ -257,10 +260,40 @@ namespace application
 
                 if (remove)
                 {
-                    scene.spot_lights.erase(scene.spot_lights.begin() + i);
+                    scene.removeSpotlight(i);
                     break;
                 }
             }
+        }
+
+        void shadowControls()
+        {
+            auto& settings = scene.shadows;
+            ImGui::Checkbox("Enable directional shadows", &settings.directional_enabled);
+            ImGui::Checkbox("Enable spotlight shadows", &settings.spotlight_enabled);
+            ImGui::SliderFloat("Orthographic coverage",
+                               &settings.orthographic_coverage,
+                               ShadowSettings::min_coverage,
+                               ShadowSettings::max_coverage,
+                               "%.1f",
+                               ImGuiSliderFlags_AlwaysClamp);
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Half the size of the sun's shadow projection, centered on the camera.");
+            }
+            ImGui::SliderFloat("Depth bias constant",
+                               &settings.depth_bias_constant,
+                               0.0f, ShadowSettings::max_bias, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Depth bias slope",
+                               &settings.depth_bias_slope,
+                               0.0f, ShadowSettings::max_bias, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::Checkbox("Soft edges (3x3 PCF)", &settings.soft_edges);
+            constexpr auto size = graphics::ShadowMap::resolution;
+            constexpr auto spot_size = graphics::ShadowMap::spotlight_resolution;
+            ImGui::Text("Sun map: %u x %u", size, size);
+            ImGui::Text("Spotlight maps: %zu at %u x %u",
+                        settings.spotlight_enabled ? scene.spot_lights.size() : std::size_t{0},
+                        spot_size, spot_size);
         }
 
         void cameraInput()
@@ -317,13 +350,18 @@ namespace application
             const auto flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                                ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize;
 
-            if (!ImGui::Begin("Lab 3 | Texture mapping", nullptr, flags))
+            if (!ImGui::Begin("Lab 4 | Shadow mapping", nullptr, flags))
             {
                 ImGui::End();
                 return;
             }
 
             ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * 0.52f);
+
+            if (ImGui::CollapsingHeader("Shadows"))
+            {
+                shadowControls();
+            }
 
             if (ImGui::BeginTabBar("Scene settings"))
             {
@@ -522,7 +560,7 @@ namespace application
         }
         catch (const std::exception& error)
         {
-            std::cerr << "Lab 3 initialization: " << error.what() << '\n';
+            std::cerr << "Lab 4 initialization: " << error.what() << '\n';
             shutdown(); // release resources from a partially completed initialization
             return false;
         }

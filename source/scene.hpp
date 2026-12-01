@@ -3,8 +3,8 @@
 #include <glm/glm.hpp>
 
 #include <array>
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 #include <type_traits>
 #include <vector>
 
@@ -183,7 +183,8 @@ namespace application
 
     struct DirectionalLight
     {
-        glm::vec3 direction{-0.5f, -1.0f, -0.4f}; // direction of light travel
+        // Light travels into the room through its open front and right sides.
+        glm::vec3 direction{-0.69f, -0.96f, -1.0f};
         glm::vec3 color{1.0f, 0.95f, 0.85f};
         float intensity = 0.7f;
     };
@@ -209,6 +210,23 @@ namespace application
     // White line segments in world space for the axis and both cone boundaries.
     std::vector<Vertex> spotlightGuide(const SpotLight& light);
 
+    struct ShadowSettings
+    {
+        static constexpr float min_coverage = 1.0f;
+        static constexpr float max_coverage = 35.0f;
+        static constexpr float max_bias = 8.0f;
+
+        bool directional_enabled = true;
+        bool spotlight_enabled = true;
+        bool soft_edges = true;
+        float orthographic_coverage = 16.0f; // half width and height in world units
+        float depth_bias_constant = 2.0f;
+        float depth_bias_slope = 3.0f;
+    };
+
+    glm::mat4 directionalShadowMatrix(const DirectionalLight& light, glm::vec3 camera_position, float coverage);
+    glm::mat4 spotlightShadowMatrix(const SpotLight& light);
+
     struct Scene
     {
         std::array<Cube, cube_count> cubes{};
@@ -221,6 +239,7 @@ namespace application
         DirectionalLight directional;
         std::vector<PointLight> point_lights{PointLight{}};
         std::vector<SpotLight> spot_lights{SpotLight{}};
+        ShadowSettings shadows;
         bool show_light_markers = true;
         bool show_spot_guides = true;
         int selected_cube = 0;
@@ -232,6 +251,7 @@ namespace application
         void resetTransform(std::size_t index);
         void setAnimationsPlaying(bool playing);
         void restartAnimations();
+        void removeSpotlight(std::size_t index);
     };
 
     // GPU contracts: std140 UBOs and std430 SSBO array elements, all in world space.
@@ -243,6 +263,8 @@ namespace application
         glm::vec4 directional_direction_intensity;
         glm::vec4 directional_color;
         glm::uvec4 light_counts;
+        glm::mat4 directional_shadow_matrix;
+        glm::uvec4 shadow_control; // directional enabled, shadowed spotlight count, PCF enabled
     };
 
     struct alignas(16) ModelUniformData
@@ -267,15 +289,25 @@ namespace application
         glm::vec4 direction_inner_cos;
         glm::vec4 color_intensity;
         glm::vec4 outer_cos;
+        glm::mat4 shadow_matrix;
     };
 
     static_assert(std::is_standard_layout_v<Vertex>);
+    static_assert(offsetof(SceneUniformData, light_counts) == 128);
+    static_assert(offsetof(SceneUniformData, directional_shadow_matrix) == 144);
+    static_assert(offsetof(SceneUniformData, shadow_control) == 208);
+    static_assert(sizeof(SceneUniformData) == 224);
+    static_assert(offsetof(ModelUniformData, model) == 0);
     static_assert(sizeof(ModelUniformData) == 192);
     static_assert(offsetof(ModelUniformData, normal_matrix) == 64);
     static_assert(offsetof(ModelUniformData, albedo) == 128);
     static_assert(offsetof(ModelUniformData, specular_shininess) == 144);
     static_assert(offsetof(ModelUniformData, emission) == 160);
     static_assert(offsetof(ModelUniformData, texture_parameters) == 176);
+    static_assert(sizeof(PointLightData) == 32);
+    static_assert(sizeof(SpotLightData) == 128);
+    static_assert(offsetof(SpotLightData, outer_cos) == 48);
+    static_assert(offsetof(SpotLightData, shadow_matrix) == 64);
     static_assert(sizeof(EffectPushConstants) == 32);
     static_assert(offsetof(EffectPushConstants, parameters) == 16);
 } // namespace application

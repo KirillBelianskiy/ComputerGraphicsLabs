@@ -63,7 +63,41 @@ namespace application
     glm::vec3 safeDirection(glm::vec3 direction)
     {
         const float length = glm::length(direction);
-        return length > 0.00001f ? direction / length : glm::vec3(0, -1, 0);
+        return std::isfinite(length) && length > 0.00001f ? direction / length : glm::vec3(0, -1, 0);
+    }
+
+    namespace
+    {
+        glm::vec3 lightUp(glm::vec3 direction)
+        {
+            return std::abs(direction.y) < 0.95f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+        }
+    } // namespace
+
+    glm::mat4 directionalShadowMatrix(const DirectionalLight& light, glm::vec3 camera_position, float coverage)
+    {
+        const auto direction = safeDirection(light.direction);
+        const float requested_coverage =
+            std::isfinite(coverage) ? coverage : ShadowSettings{}.orthographic_coverage;
+        const float half_extent = std::clamp(requested_coverage,
+                                             ShadowSettings::min_coverage,
+                                             ShadowSettings::max_coverage);
+        const auto light_position = camera_position - 50.0f * direction;
+        const auto view = glm::lookAtRH(light_position, camera_position, lightUp(direction));
+        auto projection = glm::orthoRH_ZO(-half_extent, half_extent, -half_extent, half_extent, 0.1f, 100.0f);
+        projection[1][1] *= -1.0f;
+        return projection * view;
+    }
+
+    glm::mat4 spotlightShadowMatrix(const SpotLight& light)
+    {
+        // The perspective FOV spans the full cone. Keep the zero-angle limit nonsingular.
+        const float outer = std::isfinite(light.outer_degrees) ? light.outer_degrees : SpotLight{}.outer_degrees;
+        const float fov = glm::radians(2.0f * std::clamp(outer, 0.1f, 89.0f));
+        auto projection = glm::perspectiveRH_ZO(fov, 1.0f, 0.1f, 100.0f);
+        projection[1][1] *= -1.0f;
+        const auto direction = safeDirection(light.direction);
+        return projection * glm::lookAtRH(light.position, light.position + direction, lightUp(direction));
     }
 
     std::vector<Vertex> spotlightGuide(const SpotLight& light)
@@ -327,6 +361,16 @@ namespace application
         const glm::vec3 camera_direction = glm::normalize(glm::vec3(0.0f, 0.32f, 1.0f));
         transform.position = glm::vec3(side * 1.8f, 0.0f, 0.0f) - side * 2.5f * camera_direction;
         transform.rotation_degrees = glm::vec3(18.0f, 28.0f, 0.0f);
+    }
+
+    void Scene::removeSpotlight(std::size_t index)
+    {
+        if (index >= spot_lights.size())
+        {
+            return;
+        }
+
+        spot_lights.erase(spot_lights.begin() + index);
     }
 
     void Scene::setAnimationsPlaying(bool playing)

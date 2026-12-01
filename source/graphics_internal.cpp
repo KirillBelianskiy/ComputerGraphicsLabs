@@ -526,7 +526,7 @@ namespace graphics::internal
         validation_error_count.store(0, std::memory_order_relaxed);
         vkb::InstanceBuilder ib;
 
-        ib.require_api_version(VK_MAKE_VERSION(1, 1, 0))
+        ib.require_api_version(VK_API_VERSION_1_3)
             .request_validation_layers()
             .set_debug_callback(debugCallback);
 #ifndef NDEBUG
@@ -536,7 +536,8 @@ namespace graphics::internal
 
         if (!ibr)
         {
-            std::cerr << "Failed to create Vulkan instance: " << ibr.error().message() << '\n';
+            std::cerr << "Lab 4 requires a Vulkan 1.3 loader and driver. Failed to create instance: "
+                      << ibr.error().message() << '\n';
             return false;
         }
 
@@ -556,12 +557,20 @@ namespace graphics::internal
 
         vkb::PhysicalDeviceSelector pds(vkb_instance, vk_surface);
 
-        auto pds_result =
-            pds.prefer_gpu_device_type(vkb::PreferredDeviceType::discrete).require_present().select();
+        const VkPhysicalDeviceVulkan13Features features = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+            .dynamicRendering = VK_TRUE,
+        };
+        auto pds_result = pds.prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)
+                              .require_present()
+                              .set_minimum_version(1, 3)
+                              .set_required_features_13(features)
+                              .select();
 
         if (!pds_result)
         {
-            std::cerr << pds_result.error().message() << '\n';
+            std::cerr << "Lab 4 requires a Vulkan 1.3 device with Dynamic Rendering and presentation: "
+                      << pds_result.error().message() << '\n';
             return false;
         }
 

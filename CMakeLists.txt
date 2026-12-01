@@ -11,6 +11,7 @@ add_executable(${PROJECT_NAME}
     source/texture.cpp
     source/scene.cpp
     source/cube_renderer.cpp
+    source/shadow_map.cpp
     source/application.cpp
 )
 
@@ -66,7 +67,7 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 
-find_package(Vulkan REQUIRED)
+find_package(Vulkan 1.3 REQUIRED)
 
 set(GLFW_LIBRARY_TYPE STATIC)
 set(GLFW_BUILD_EXAMPLES OFF)
@@ -116,7 +117,7 @@ if(GLSLC_FOUND)
         add_custom_command(
             OUTPUT ${SHADER_BINARY_PATH}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/shaders
-            COMMAND ${GLSLC_FOUND} --target-env=vulkan1.1 ${SHADER_SOURCE} -o ${SHADER_BINARY_PATH}
+            COMMAND ${GLSLC_FOUND} --target-env=vulkan1.3 --target-spv=spv1.3 ${SHADER_SOURCE} -o ${SHADER_BINARY_PATH}
             DEPENDS ${SHADER_SOURCE}
             COMMENT "Compiling ${SHADER_FILE} shader"
             VERBATIM
@@ -127,6 +128,7 @@ if(GLSLC_FOUND)
 
     compile_shader(scene.vert)
     compile_shader(scene.frag)
+    compile_shader(shadow.vert)
 
     add_custom_target(shaders DEPENDS ${_SHADER_BINARIES})
     add_dependencies(${PROJECT_NAME} shaders)
